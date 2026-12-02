@@ -114,6 +114,24 @@
             100% { border-color: #f97316; box-shadow: 0 10px 35px rgba(0,0,0,0.8), 0 0 25px rgba(249,115,22,0.5); }
         }
 
+        .user-wallet-banner {
+            width: 100%;
+            background: linear-gradient(135deg, rgba(5, 150, 105, 0.35), rgba(2, 32, 25, 0.95));
+            border: 1.5px solid #34d399;
+            border-radius: 12px;
+            padding: 10px 12px;
+            margin-bottom: 10px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .wallet-banner-left { text-align: left; }
+        .wallet-banner-lbl { font-size: 9.5px; font-weight: 800; color: #a7f3d0; text-transform: uppercase; letter-spacing: 0.5px; }
+        .wallet-banner-uid { font-size: 11px; font-weight: 900; color: #38bdf8; margin-top: 2px; }
+        .wallet-banner-right { text-align: right; }
+        .wallet-banner-val { font-size: 18px; font-weight: 900; color: #facc15; }
+        .wallet-banner-unit { font-size: 10px; font-weight: 900; color: #34d399; }
+
         .supply-burn-box {
             width: 100%; background: #022019; border: 1.5px solid #059669; border-radius: 12px;
             padding: 10px; margin-bottom: 10px; text-align: center;
@@ -244,9 +262,9 @@
             </div>
         </div>
         <div class="wallet-pill">
-            <span>🆔 <span id="header-uid">GUEST</span></span>
+            <span>🆔 <span id="header-uid">SYNCING...</span></span>
             <span>|</span>
-            <span>🟢 <span id="header-bullish-bal">0</span> BULLISH</span>
+            <span>🟢 <span id="header-bullish-bal">0</span> BLH</span>
         </div>
     </header>
 
@@ -296,6 +314,18 @@
     <main class="engine-container">
         <div class="mining-card">
             
+            <!-- Dedicated Live Wallet Balance Card -->
+            <div class="user-wallet-banner">
+                <div class="wallet-banner-left">
+                    <div class="wallet-banner-lbl">YOUR BULLISH BALANCE</div>
+                    <div class="wallet-banner-uid">ID: <span id="card-uid">SYNCING...</span></div>
+                </div>
+                <div class="wallet-banner-right">
+                    <div class="wallet-banner-val" id="card-bullish-bal">0</div>
+                    <div class="wallet-banner-unit">BULLISH (BLH)</div>
+                </div>
+            </div>
+
             <div class="supply-burn-box">
                 <div class="supply-text">GLOBAL SUPPLY & REMAINING CLOUD POOL</div>
                 <div class="supply-val" id="live-supply-counter">50,000,000 / 50,000,000 BULLISH</div>
@@ -622,16 +652,28 @@
             }
         }
 
+        function updateBalanceUI(bal) {
+            document.getElementById('header-bullish-bal').innerText = bal;
+            document.getElementById('card-bullish-bal').innerText = bal;
+        }
+
         function resolveActiveUser() {
             const urlParams = new URLSearchParams(window.location.search);
             const uidFromUrl = urlParams.get('uid');
-            if (uidFromUrl) {
+            if (uidFromUrl && uidFromUrl.trim() !== "") {
                 activeUserId = uidFromUrl.trim().toUpperCase();
+                localStorage.setItem('mgsml_active_user', activeUserId);
                 localStorage.setItem('mgsml_active_bullish_user', activeUserId);
             } else {
-                activeUserId = localStorage.getItem('mgsml_active_bullish_user') || "BULLISH2000";
+                activeUserId =
+                    localStorage.getItem('mgsml_active_user') ||
+                    localStorage.getItem('mgsml_uid') ||
+                    localStorage.getItem('mgsml_active_sky_user') ||
+                    localStorage.getItem('mgsml_active_bullish_user') ||
+                    "MGSML2002";
             }
             document.getElementById('header-uid').innerText = activeUserId;
+            document.getElementById('card-uid').innerText = activeUserId;
             subscribeToUserWallet(activeUserId);
             loadSystemSettings();
         }
@@ -640,12 +682,13 @@
             db.collection("users").doc(uid).onSnapshot((doc) => {
                 if (doc.exists) {
                     userData = doc.data();
-                    bullishBalance = Number(userData.bullishBalance ?? 0);
+                    bullishBalance = Number(userData.bullishBalance ?? userData.blhBalance ?? 0);
                     registeredUserEmail = userData.email ?? "user@gmail.com";
-                    document.getElementById('header-bullish-bal').innerText = bullishBalance;
+                    localStorage.setItem('bullish_bal_' + uid, bullishBalance);
+                    updateBalanceUI(bullishBalance);
                 } else {
-                    bullishBalance = parseFloat(localStorage.getItem('bullish_bal')) || 0;
-                    document.getElementById('header-bullish-bal').innerText = bullishBalance;
+                    bullishBalance = parseFloat(localStorage.getItem('bullish_bal_' + uid)) || 0;
+                    updateBalanceUI(bullishBalance);
                 }
             });
         }
@@ -732,14 +775,15 @@
             
             const now = new Date().getTime();
 
-            localStorage.setItem('bullish_bal', bullishBalance);
+            localStorage.setItem('bullish_bal_' + activeUserId, bullishBalance);
             localStorage.setItem('last_mining_time_bullish_' + activeUserId, now);
-            document.getElementById('header-bullish-bal').innerText = bullishBalance;
+            updateBalanceUI(bullishBalance);
             updateSupplyDisplay();
 
             try {
                 await db.collection("users").doc(activeUserId).set({
                     bullishBalance: bullishBalance,
+                    blhBalance: bullishBalance,
                     lastMiningTimeBullish: now,
                     updatedAt: firebase.firestore.FieldValue.serverTimestamp()
                 }, { merge: true });
@@ -755,7 +799,7 @@
             }
 
             document.getElementById('factory-status-msg').innerHTML = "Cloud Status: <span>Reward Credited & 3H Cycle Started!</span>";
-            alert(`+${rewardToAdd} BULLISH added to wallet and 3-Hour Cloud Cycle started.`);
+            alert(`+${rewardToAdd} BULLISH added to wallet (${activeUserId}) and 3-Hour Cloud Cycle started.`);
             startCountdownTimer(MINING_COOLDOWN);
         }
 
@@ -844,7 +888,7 @@
             }
 
             bullishBalance = Number((bullishBalance - amt).toFixed(4));
-            document.getElementById('header-bullish-bal').innerText = bullishBalance;
+            updateBalanceUI(bullishBalance);
             document.getElementById('transfer-wallet-addr').value = '';
             document.getElementById('transfer-amount').value = '';
             document.getElementById('transfer-gmail').value = '';
@@ -853,6 +897,7 @@
             try {
                 await db.collection("users").doc(activeUserId).set({
                     bullishBalance: bullishBalance,
+                    blhBalance: bullishBalance,
                     updatedAt: firebase.firestore.FieldValue.serverTimestamp()
                 }, { merge: true });
                 alert(`✔ Success! Verification link sent to ${inputEmail}. Please check your Gmail to confirm transfer of ${amt} BULLISH to Mini Exchange.`);
@@ -862,7 +907,10 @@
         }
 
         function goBackToHeadRoom() {
-            window.location.href = "https://mgsml-sky.github.io/mgsml-mining-headroom/";
+            const targetUrl = activeUserId
+                ? `https://mgsml-sky.github.io/mgsml-mining-headroom/?uid=${encodeURIComponent(activeUserId)}`
+                : "https://mgsml-sky.github.io/mgsml-mining-headroom/";
+            window.location.href = targetUrl;
         }
 
         window.addEventListener('DOMContentLoaded', () => {
